@@ -1,0 +1,5 @@
+{
+  "name": "Telegram Parser Monitor",
+  "description": "Real-time monitoring dashboard for automated Telegram parser activity, including chat joins and secret leaks.",
+  "requestFramePermissions": []
+}

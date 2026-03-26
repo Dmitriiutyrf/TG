@@ -1,0 +1,69 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  
+  --color-accent: #10B981; /* Emerald */
+  --color-accent-hover: #059669;
+  --color-bg: #050505;
+  --color-surface: #0A0A0A;
+  --color-border: rgba(255, 255, 255, 0.08);
+  --color-muted: #737373;
+}
+
+@layer base {
+  body {
+    @apply bg-bg text-white font-sans antialiased selection:bg-accent selection:text-black;
+    background-image: 
+      radial-gradient(circle at 50% -20%, rgba(16, 185, 129, 0.05), transparent 70%);
+    background-attachment: fixed;
+  }
+}
+
+@layer components {
+  .glass-card {
+    @apply bg-surface border border-border rounded-2xl overflow-hidden transition-all duration-300;
+  }
+
+  .glass-card:hover {
+    @apply border-white/20;
+    box-shadow: 0 0 40px rgba(0, 0, 0, 0.5);
+  }
+
+  .stat-label {
+    @apply text-[10px] uppercase tracking-[0.2em] font-bold text-muted;
+  }
+
+  .stat-value {
+    @apply text-2xl font-semibold tracking-tight;
+  }
+
+  /* Custom Scrollbar */
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    @apply bg-white/10 rounded-full hover:bg-accent/50 transition-colors;
+  }
+
+  /* Subtle Grid */
+  .subtle-grid {
+    background-image: 
+      linear-gradient(var(--color-border) 1px, transparent 1px),
+      linear-gradient(90deg, var(--color-border) 1px, transparent 1px);
+    background-size: 60px 60px;
+    mask-image: radial-gradient(circle at center, black, transparent 90%);
+  }
+
+  /* Animation for data flow */
+  @keyframes flow {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(100%); }
+  }
+
+  .animate-flow {
+    animation: flow 3s linear infinite;
+  }
+}
+

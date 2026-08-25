@@ -32,8 +32,13 @@ import {
   Menu,
   Bell,
   Settings,
-  ArrowUpRight,
-  MoreHorizontal
+  Camera,
+  Maximize2,
+  Video,
+  Grid,
+  MapPin,
+  Check,
+  ZapOff
 } from 'lucide-react';
 import { 
   XAxis, 
@@ -60,6 +65,30 @@ function cn(...inputs: ClassValue[]) {
 
 const COLORS = ['#10B981', '#3B82F6', '#8B5CF6', '#F59E0B'];
 
+interface CameraLocation {
+  id: string;
+  name: string;
+  zone: string;
+  type: string;
+  res: string;
+  angle: string;
+  x: number; // percentage on map
+  y: number; // percentage on map
+  fovAngle: number; // SVG cone rotation deg
+  status: 'active' | 'warning' | 'offline';
+  floor: number;
+  ip: string;
+}
+
+const CAMERAS_DATA: CameraLocation[] = [
+  { id: 'CAM-01', name: 'Камера 01 (Главный вход / Тамбур)', zone: 'Входная группа (Ось 1-2 / В)', type: 'Купольная 4 Мп IR 30m WDR', res: '2560x1440 25fps', angle: '90° (Обзор входа)', x: 12, y: 35, fovAngle: 135, status: 'active', floor: 1, ip: '192.168.10.101' },
+  { id: 'CAM-02', name: 'Камера 02 (Лестничная клетка ЛК-1)', zone: 'Лестница 1 (Ось 3-4 / В)', type: 'Купольная 4 Мп IR 30m WDR', res: '2560x1440 25fps', angle: '85° (Лестничный пролет)', x: 26, y: 25, fovAngle: 180, status: 'active', floor: 1, ip: '192.168.10.102' },
+  { id: 'CAM-03', name: 'Камера 03 (Коридор Западный 1-5)', zone: 'Главный коридор (Ось 4-6 / Б-В)', type: 'Цилиндрическая 4 Мп WDR', res: '2560x1440 25fps', angle: '80° (Вдоль коридора)', x: 38, y: 55, fovAngle: 0, status: 'active', floor: 1, ip: '192.168.10.103' },
+  { id: 'CAM-04', name: 'Камера 04 (Центральный Холл / Т-перекресток)', zone: 'Центральный холл (Ось 7-8 / Б)', type: 'Панорамная 4К 360° / FishEye', res: '3840x2160 25fps', angle: '120° Wide Angle', x: 55, y: 58, fovAngle: 90, status: 'active', floor: 1, ip: '192.168.10.104' },
+  { id: 'CAM-05', name: 'Камера 05 (Коридор Восточный 8-12)', zone: 'Восточное крыло (Ось 9-11 / Б-В)', type: 'Цилиндрическая 4 Мп WDR', res: '2560x1440 25fps', angle: '80° (Вдоль коридора)', x: 74, y: 58, fovAngle: 180, status: 'active', floor: 1, ip: '192.168.10.105' },
+  { id: 'CAM-06', name: 'Камера 06 (Запасный выход / Лестница ЛК-2)', zone: 'Выход ЛК-2 (Ось 12-13 / А-Б)', type: 'Купольная антивандальная IK10', res: '2560x1440 25fps', angle: '90° (Дверь выходя/лестница)', x: 91, y: 72, fovAngle: 225, status: 'active', floor: 1, ip: '192.168.10.106' },
+];
+
 export default function App() {
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [events, setEvents] = useState<ApiEvent[]>([]);
@@ -68,7 +97,10 @@ export default function App() {
   const [isConnected, setIsConnected] = useState(false);
   const [selectedEvent, setSelectedEvent] = useState<ApiEvent | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
-  const [activeTab, setActiveTab] = useState('dashboard');
+  const [activeTab, setActiveTab] = useState('cctv');
+  const [selectedFloor, setSelectedFloor] = useState<number>(1);
+  const [selectedCam, setSelectedCam] = useState<CameraLocation | null>(CAMERAS_DATA[0]);
+  const [showFov, setShowFov] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const logContainerRef = useRef<HTMLDivElement>(null);
 
@@ -87,10 +119,8 @@ export default function App() {
       const res = await fetch('/api/dashboard');
       const data = await res.json();
       setDashboard(data);
-      if (isRefreshing) toast.success("Данные обновлены");
     } catch (err) {
       console.error("Failed to fetch dashboard", err);
-      toast.error("Ошибка обновления данных");
     } finally {
       setIsRefreshing(false);
     }
@@ -121,67 +151,22 @@ export default function App() {
 
     ws.onopen = () => {
       setIsConnected(true);
-      addLog("СИСТЕМА: Соединение установлено.");
+      addLog("СИСТЕМА СОТ: Связь с сервером видеоаналитики установлена.");
     };
     ws.onclose = () => {
       setIsConnected(false);
-      addLog("СИСТЕМА: Соединение потеряно. Повтор...");
     };
     ws.onmessage = (event) => {
       const newEvent = JSON.parse(event.data);
       setEvents(prev => [newEvent, ...prev]);
-      addLog(`СОБЫТИЕ: ${newEvent.title}`);
     };
 
     return () => ws.close();
   }, []);
 
-  useEffect(() => {
-    if (logContainerRef.current) {
-      logContainerRef.current.scrollTop = logContainerRef.current.scrollHeight;
-    }
-  }, [logs]);
-
   const addLog = (msg: string) => {
     const timestamp = new Date().toLocaleTimeString();
     setLogs(prev => [...prev.slice(-49), `[${timestamp}] ${msg}`]);
-  };
-
-  const handleAction = async (id: number, action: string) => {
-    try {
-      const res = await fetch('/api/action', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, action })
-      });
-      if (res.ok) {
-        setEvents(prev => prev.map(e => e.id === id ? { ...e, action } : e));
-        addLog(`ДЕЙСТВИЕ: Событие #${id} -> ${action === 'validated' ? 'подтверждено' : 'проигнорировано'}`);
-        toast.success(`Событие #${id} ${action === 'validated' ? 'подтверждено' : 'проигнорировано'}`);
-        if (selectedEvent?.id === id) setSelectedEvent(null);
-      }
-    } catch (err) {
-      console.error("Action failed", err);
-      toast.error("Ошибка при выполнении действия");
-    }
-  };
-
-  const handleExport = () => {
-    toast.promise(
-      new Promise((resolve) => setTimeout(resolve, 2000)),
-      {
-        loading: 'Подготовка отчета...',
-        success: 'Отчет успешно экспортирован (CSV)',
-        error: 'Ошибка экспорта',
-      }
-    );
-    addLog("СИСТЕМА: Запущен экспорт данных.");
-  };
-
-  const clearLogs = () => {
-    setLogs([]);
-    addLog("СИСТЕМА: Консоль очищена.");
-    toast.info("Консоль очищена");
   };
 
   const filteredEvents = useMemo(() => {
@@ -211,515 +196,421 @@ export default function App() {
     }));
   }, [dashboard]);
 
-  if (!dashboard) return (
-    <div className="min-h-screen bg-bg flex items-center justify-center p-6">
-      <div className="flex flex-col items-center gap-4 text-center">
-        <RefreshCw className="animate-spin text-accent" size={40} />
-        <p className="text-sm uppercase tracking-widest text-muted font-bold">Инициализация системы...</p>
-      </div>
-    </div>
-  );
-
   return (
-    <div className="min-h-screen bg-bg text-white selection:bg-accent selection:text-black pb-10">
+    <div className="min-h-screen bg bg-[#090D14] text-white selection:bg-accent selection:text-black pb-10 font-sans">
       <Toaster theme="dark" position="top-right" richColors />
-      {/* Background Grid */}
       <div className="fixed inset-0 subtle-grid pointer-events-none opacity-20" />
 
-      {/* Navigation */}
-      <nav className="sticky top-0 z-50 bg-bg/80 backdrop-blur-md border-b border-border">
+      {/* Navigation Header */}
+      <nav className="sticky top-0 z-50 bg-[#0B101B]/90 backdrop-blur-md border-b border-white/10">
         <div className="max-w-[1600px] mx-auto px-4 md:px-6 h-16 flex items-center justify-between">
           <div className="flex items-center gap-4 md:gap-8">
             <div className="flex items-center gap-3">
-              <div className="w-8 h-8 bg-accent rounded-lg flex items-center justify-center shadow-lg shadow-accent/20">
-                <Zap className="text-black" size={18} />
+              <div className="w-9 h-9 bg-accent rounded-lg flex items-center justify-center shadow-lg shadow-accent/20">
+                <Camera className="text-black" size={20} />
               </div>
-              <span className="font-bold tracking-tight text-lg">HYDRA<span className="text-accent">OS</span></span>
+              <div className="flex flex-col">
+                <span className="font-bold tracking-tight text-base md:text-lg flex items-center gap-2">
+                  СОТ <span className="text-accent text-xs font-mono bg-accent/10 px-2 py-0.5 rounded border border-accent/20">РД ППТ/26-15</span>
+                </span>
+                <span className="text-[10px] text-muted tracking-wider">СИСТЕМА ВИДЕОНАБЛЮДЕНИЯ И БЕЗОПАСНОСТИ</span>
+              </div>
             </div>
             <div className="hidden lg:flex items-center gap-1">
-              <NavButton active={activeTab === 'dashboard'} onClick={() => setActiveTab('dashboard')}>Панель</NavButton>
-              <NavButton active={activeTab === 'analytics'} onClick={() => {
-                setActiveTab('analytics');
-                toast.info("Раздел аналитики в разработке");
-              }}>Аналитика</NavButton>
-              <NavButton active={activeTab === 'recon'} onClick={() => {
-                setActiveTab('recon');
-                toast.info("Раздел разведки в разработке");
-              }}>Разведка</NavButton>
-              <NavButton active={activeTab === 'settings'} onClick={() => {
-                setActiveTab('settings');
-                toast.info("Настройки системы");
-              }}>Настройки</NavButton>
+              <NavButton active={activeTab === 'cctv'} onClick={() => setActiveTab('cctv')}>
+                <Video size={15} className="mr-1.5 inline" /> Схема и Камеры (СОТ)
+              </NavButton>
+              <NavButton active={activeTab === 'dashboard'} onClick={() => setActiveTab('dashboard')}>
+                <Activity size={15} className="mr-1.5 inline" /> Мониторинг
+              </NavButton>
             </div>
           </div>
           <div className="flex items-center gap-2 md:gap-4">
-            <div className="flex items-center gap-2 px-2 md:px-3 py-1.5 bg-white/5 rounded-full border border-border">
-              <div className={cn("w-1.5 h-1.5 rounded-full", isConnected ? "bg-accent animate-pulse" : "bg-red-500")} />
-              <span className="text-[9px] md:text-[10px] uppercase tracking-wider font-bold opacity-70">
-                {isConnected ? 'В сети' : 'Оффлайн'}
+            <div className="flex items-center gap-2 px-3 py-1.5 bg-accent/10 rounded-full border border-accent/30">
+              <div className={cn("w-2 h-2 rounded-full", isConnected ? "bg-accent animate-pulse" : "bg-red-500")} />
+              <span className="text-[10px] uppercase tracking-wider font-bold text-accent">
+                {isConnected ? 'СОТ: Активна (6 Камер)' : 'Связь потеряна'}
               </span>
             </div>
-            <button 
-              onClick={() => toast.info("Уведомлений нет")}
-              className="p-2 hover:bg-white/5 rounded-lg transition-colors text-muted hover:text-white min-w-[40px] min-h-[40px] flex items-center justify-center"
-            >
-              <Bell size={20} />
-            </button>
-            <button 
-              onClick={() => toast.info("Настройки системы")}
-              className="p-2 hover:bg-white/5 rounded-lg transition-colors text-muted hover:text-white min-w-[40px] min-h-[40px] flex items-center justify-center"
-            >
-              <Settings size={20} />
-            </button>
           </div>
         </div>
       </nav>
 
-      <main className="relative z-10 max-w-[1600px] mx-auto px-4 md:px-6 py-6 md:py-8 space-y-6 md:space-y-8">
-        {/* Header Section */}
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-6">
-          <div className="space-y-1">
-            <h1 className="text-3xl md:text-4xl font-bold tracking-tight">Обзор системы</h1>
-            <p className="text-muted text-xs md:text-sm max-w-md">Мониторинг разведданных и анализ трафика в реальном времени по всем узлам.</p>
-          </div>
-          <div className="flex items-center gap-2 md:gap-3 w-full md:w-auto">
-            <button 
-              onClick={handleExport}
-              className="flex-1 md:flex-none px-4 py-2.5 bg-white text-black text-xs font-bold rounded-lg hover:bg-white/90 transition-colors flex items-center justify-center gap-2 min-h-[44px]"
-            >
-              <Download size={16} /> Экспорт
-            </button>
-            <button 
-              onClick={fetchDashboard}
-              disabled={isRefreshing}
-              className="flex-1 md:flex-none px-4 py-2.5 bg-white/5 border border-border text-xs font-bold rounded-lg hover:bg-white/10 transition-colors min-h-[44px] flex items-center justify-center gap-2 disabled:opacity-50"
-            >
-              <RefreshCw size={14} className={cn(isRefreshing && "animate-spin")} />
-              {isRefreshing ? "Обновление..." : "Обновить"}
-            </button>
-          </div>
+      <main className="relative z-10 max-w-[1600px] mx-auto px-4 md:px-6 py-6 space-y-6">
+        {/* Navigation Tabs Mobile */}
+        <div className="flex lg:hidden bg-white/5 p-1 rounded-xl border border-white/10 gap-1">
+          <button
+            onClick={() => setActiveTab('cctv')}
+            className={cn("flex-1 py-2 text-xs font-bold rounded-lg flex items-center justify-center gap-1.5", activeTab === 'cctv' ? "bg-accent text-black" : "text-muted")}
+          >
+            <Video size={14} /> Схема Камер
+          </button>
+          <button
+            onClick={() => setActiveTab('dashboard')}
+            className={cn("flex-1 py-2 text-xs font-bold rounded-lg flex items-center justify-center gap-1.5", activeTab === 'dashboard' ? "bg-accent text-black" : "text-muted")}
+          >
+            <Activity size={14} /> Мониторинг
+          </button>
         </div>
 
-        {/* Stats Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <StatCard 
-            label="Очередь" 
-            value={dashboard.queue_size} 
-            icon={<Layers size={20} />} 
-            trend="+12%"
-            color="text-accent"
-          />
-          <StatCard 
-            label="Обработано" 
-            value={dashboard.processed.toLocaleString()} 
-            icon={<Activity size={20} />} 
-            trend="+5.4k"
-          />
-          <StatCard 
-            label="Источники" 
-            value={dashboard.active_sources} 
-            icon={<Globe size={20} />} 
-          />
-          <StatCard 
-            label="Алерты" 
-            value={dashboard.high_roi} 
-            icon={<ShieldAlert size={20} />} 
-            color={dashboard.high_roi > 0 ? "text-red-500" : "text-white"}
-            isAlert={dashboard.high_roi > 0}
-          />
-        </div>
-
-        {/* Charts Section */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 glass-card p-4 md:p-8 relative group overflow-hidden">
-            <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-30 transition-opacity">
-              <Activity size={120} className="text-accent -rotate-12" />
-            </div>
-            <div className="flex items-center justify-between mb-8 relative z-10">
+        {activeTab === 'cctv' && (
+          <div className="space-y-6">
+            {/* Top Control Bar */}
+            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white/[0.02] border border-white/10 p-4 rounded-2xl backdrop-blur-md">
               <div className="space-y-1">
-                <h3 className="font-bold text-sm uppercase tracking-[0.2em] flex items-center gap-3 text-accent">
-                  <div className="w-2 h-2 bg-accent rounded-full animate-ping" />
-                  Анализ нейронного трафика
-                </h3>
-                <p className="text-[10px] text-muted uppercase tracking-widest">Поток данных в реальном времени</p>
+                <h1 className="text-xl md:text-2xl font-bold tracking-tight flex items-center gap-2">
+                  <MapPin className="text-accent" size={22} /> План расстановки видеокамер (1-3 этажи)
+                </h1>
+                <p className="text-muted text-xs">Раздел СПС.СОУЭ.СКУД.АУПП.ПЗ — План здания в осях 1-13 / А-В (Купольные и Цилиндрические IP-камеры)</p>
               </div>
-              <div className="flex items-center gap-4">
-                <div className="hidden sm:flex items-center gap-2 px-3 py-1 bg-accent/5 border border-accent/20 rounded-full text-[9px] font-bold text-accent uppercase tracking-widest">
-                  <RefreshCw size={10} className="animate-spin" /> Live_Stream
-                </div>
-                <select className="bg-white/5 border border-border text-[9px] md:text-[10px] px-3 py-1.5 rounded-lg outline-none min-h-[32px] hover:border-accent/50 transition-colors cursor-pointer">
-                  <option>24 часа</option>
-                  <option>7 дней</option>
-                </select>
-              </div>
-            </div>
-            <div className="h-[300px] md:h-[350px] relative">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={timelineData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="colorValue" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#10B981" stopOpacity={0.3}/>
-                      <stop offset="50%" stopColor="#10B981" stopOpacity={0.1}/>
-                      <stop offset="95%" stopColor="#10B981" stopOpacity={0}/>
-                    </linearGradient>
-                    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
-                      <feGaussianBlur stdDeviation="4" result="blur" />
-                      <feComposite in="SourceGraphic" in2="blur" operator="over" />
-                    </filter>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.03)" vertical={false} />
-                  <XAxis 
-                    dataKey="name" 
-                    stroke="rgba(255,255,255,0.1)" 
-                    fontSize={9} 
-                    tickLine={false} 
-                    axisLine={false} 
-                    dy={10}
-                    tick={{ fill: 'rgba(255,255,255,0.3)', fontWeight: 600 }}
-                  />
-                  <YAxis 
-                    stroke="rgba(255,255,255,0.1)" 
-                    fontSize={9} 
-                    tickLine={false} 
-                    axisLine={false} 
-                    tick={{ fill: 'rgba(255,255,255,0.3)', fontWeight: 600 }}
-                  />
-                  <Tooltip 
-                    content={<CustomAreaTooltip />}
-                    cursor={{ stroke: 'rgba(16,185,129,0.2)', strokeWidth: 2 }}
-                  />
-                  <Area 
-                    type="monotone" 
-                    dataKey="value" 
-                    stroke="#10B981" 
-                    fillOpacity={1} 
-                    fill="url(#colorValue)" 
-                    strokeWidth={3} 
-                    filter="url(#glow)"
-                    animationDuration={2000}
-                    activeDot={{ r: 6, fill: '#10B981', stroke: '#050505', strokeWidth: 2, shadow: '0 0 10px #10B981' }}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
 
-          <div className="glass-card p-4 md:p-8 flex flex-col relative group">
-            <div className="absolute -top-20 -right-20 w-40 h-40 bg-accent/5 blur-[80px] rounded-full pointer-events-none" />
-            <h3 className="font-bold text-sm uppercase tracking-[0.2em] mb-8 flex items-center gap-3 text-accent relative z-10">
-              <Database size={16} /> Распределение узлов
-            </h3>
-            <div className="flex-1 flex flex-col justify-center">
-              <div className="h-[220px] md:h-[240px] relative">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={pieData}
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={isMobile ? 65 : 75}
-                      outerRadius={isMobile ? 85 : 95}
-                      paddingAngle={10}
-                      dataKey="value"
-                      stroke="none"
-                      animationBegin={0}
-                      animationDuration={1500}
+              <div className="flex flex-wrap items-center gap-3">
+                {/* Floor Switcher */}
+                <div className="flex items-center bg-black/60 p-1 rounded-xl border border-white/10">
+                  <span className="text-[10px] font-bold text-muted uppercase tracking-wider px-2">Этаж:</span>
+                  {[1, 2, 3].map(fl => (
+                    <button
+                      key={fl}
+                      onClick={() => {
+                        setSelectedFloor(fl);
+                        toast.info(`Переключение на ${fl} этаж (Схема аналогична по осям 1-13)`);
+                      }}
+                      className={cn(
+                        "px-3 py-1.5 text-xs font-bold rounded-lg transition-all",
+                        selectedFloor === fl ? "bg-accent text-black shadow-md shadow-accent/20" : "text-muted hover:text-white"
+                      )}
                     >
-                      {pieData.map((entry, index) => (
-                        <Cell 
-                          key={`cell-${index}`} 
-                          fill={COLORS[index % COLORS.length]} 
-                          className="hover:opacity-80 transition-opacity cursor-pointer"
-                        />
-                      ))}
-                    </Pie>
-                    <Tooltip content={<CustomPieTooltip />} />
-                  </PieChart>
-                </ResponsiveContainer>
-                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                  <motion.div 
-                    initial={{ scale: 0.8, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    transition={{ delay: 0.5, duration: 1 }}
-                    className="text-center"
-                  >
-                    <span className="text-[9px] text-muted uppercase font-black tracking-[0.3em] block mb-1">Суммарно</span>
-                    <span className="text-3xl font-bold tracking-tighter">100<span className="text-accent">%</span></span>
-                  </motion.div>
-                </div>
-                {/* Decorative Rings */}
-                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                  <div className="w-[190px] h-[190px] border border-white/5 rounded-full animate-[spin_20s_linear_infinite]" />
-                  <div className="absolute w-[230px] h-[230px] border border-dashed border-accent/10 rounded-full animate-[spin_30s_linear_infinite_reverse]" />
-                </div>
-              </div>
-              <div className="mt-10 space-y-3">
-                {pieData.map((item, i) => (
-                  <motion.div 
-                    key={i} 
-                    initial={{ x: -20, opacity: 0 }}
-                    animate={{ x: 0, opacity: 1 }}
-                    transition={{ delay: 0.8 + (i * 0.1) }}
-                    className="flex items-center justify-between p-3 bg-white/[0.02] border border-white/[0.03] rounded-xl hover:bg-white/[0.05] transition-colors group"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-2.5 h-2.5 rounded-full shadow-lg" style={{ backgroundColor: COLORS[i % COLORS.length], boxShadow: `0 0 10px ${COLORS[i % COLORS.length]}44` }} />
-                      <span className="text-[11px] font-bold text-muted group-hover:text-white transition-colors">{item.name}</span>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <div className="h-1 w-12 bg-white/5 rounded-full overflow-hidden hidden sm:block">
-                        <div className="h-full bg-current opacity-30" style={{ width: `${item.value}%`, color: COLORS[i % COLORS.length] }} />
-                      </div>
-                      <span className="font-mono text-xs font-bold">{item.value}%</span>
-                    </div>
-                  </motion.div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Content Section */}
-        <div className="grid grid-cols-1 xl:grid-cols-4 gap-6">
-          {/* Events Table */}
-          <div className="xl:col-span-3 glass-card">
-            <div className="p-4 md:p-6 border-b border-border flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-              <h3 className="font-bold text-xs md:text-sm uppercase tracking-wider">Поток данных</h3>
-              <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
-                <div className="relative w-full sm:w-64">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" size={14} />
-                  <input 
-                    type="text" 
-                    placeholder="Поиск..." 
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    className="w-full bg-white/5 border border-border rounded-lg pl-9 pr-4 py-2 text-xs focus:outline-none focus:border-accent transition-colors min-h-[40px]"
-                  />
-                </div>
-                <div className="flex bg-white/5 p-1 rounded-lg border border-border w-full sm:w-auto overflow-x-auto">
-                  <FilterButton active={filter === 'all'} onClick={() => setFilter('all')}>Все</FilterButton>
-                  <FilterButton active={filter === 'joins'} onClick={() => setFilter('joins')}>Входы</FilterButton>
-                  <FilterButton active={filter === 'leaks'} onClick={() => setFilter('leaks')}>Утечки</FilterButton>
-                </div>
-              </div>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left min-w-[600px]">
-                <thead>
-                  <tr className="text-[9px] md:text-[10px] uppercase tracking-widest text-muted border-b border-border">
-                    <th className="px-4 md:px-6 py-4 font-bold">Источник</th>
-                    <th className="px-4 md:px-6 py-4 font-bold">Событие</th>
-                    <th className="px-4 md:px-6 py-4 font-bold">Тип</th>
-                    <th className="px-4 md:px-6 py-4 font-bold">Статус</th>
-                    <th className="px-4 md:px-6 py-4 font-bold text-right">Действие</th>
-                  </tr>
-                </thead>
-                <tbody className="text-xs md:text-sm">
-                  {filteredEvents.map((event) => (
-                    <tr 
-                      key={event.id} 
-                      onClick={() => setSelectedEvent(event)}
-                      className="border-b border-border/50 hover:bg-white/[0.02] transition-colors cursor-pointer group"
-                    >
-                      <td className="px-4 md:px-6 py-4 font-medium text-muted group-hover:text-white transition-colors">{event.repo}</td>
-                      <td className="px-4 md:px-6 py-4">
-                        <div className="flex flex-col">
-                          <span className="font-semibold">{event.title}</span>
-                          <span className="text-[10px] text-muted">{new Date(event.ts).toLocaleTimeString()}</span>
-                        </div>
-                      </td>
-                      <td className="px-4 md:px-6 py-4">
-                        <Badge type={event.type}>{event.type === 'secret_leak' ? 'Утечка' : 'Вход'}</Badge>
-                      </td>
-                      <td className="px-4 md:px-6 py-4">
-                        <StatusBadge status={event.action || 'pending'} />
-                      </td>
-                      <td className="px-4 md:px-6 py-4 text-right">
-                        <div className="flex justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                          <button 
-                            onClick={(e) => { e.stopPropagation(); handleAction(event.id, 'validated'); }}
-                            className="p-2 hover:bg-accent/10 text-accent rounded transition-colors min-w-[36px] min-h-[36px] flex items-center justify-center"
-                          >
-                            <CheckCircle2 size={18} />
-                          </button>
-                          <button 
-                            onClick={(e) => { e.stopPropagation(); handleAction(event.id, 'ignored'); }}
-                            className="p-2 hover:bg-red-500/10 text-red-500 rounded transition-colors min-w-[36px] min-h-[36px] flex items-center justify-center"
-                          >
-                            <XCircle size={18} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
+                      {fl} этаж
+                    </button>
                   ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Console / Logs */}
-          <div className="glass-card flex flex-col h-[400px] md:h-[600px] xl:h-auto">
-            <div className="p-4 border-b border-border flex items-center justify-between bg-white/[0.02]">
-              <h3 className="text-[10px] font-bold uppercase tracking-widest flex items-center gap-2">
-                <Terminal size={14} className="text-accent" /> Системная консоль
-              </h3>
-              <button 
-                onClick={clearLogs}
-                className="text-[9px] font-bold text-muted hover:text-white transition-colors uppercase tracking-widest px-2 py-1 rounded hover:bg-white/5"
-              >
-                Очистить
-              </button>
-            </div>
-            <div ref={logContainerRef} className="flex-1 overflow-y-auto p-4 font-mono text-[10px] md:text-[11px] space-y-2 bg-black/50">
-              {logs.map((log, i) => (
-                <div key={i} className="flex gap-3 opacity-70 hover:opacity-100 transition-opacity">
-                  <span className="text-muted shrink-0 w-4">{i.toString().padStart(2, '0')}</span>
-                  <span className={cn(
-                    "break-all",
-                    log.includes('СОБЫТИЕ') ? 'text-accent' : 
-                    log.includes('СИСТЕМА') ? 'text-blue-400' : 
-                    'text-white/60'
-                  )}>{log}</span>
                 </div>
-              ))}
-            </div>
-            <div className="p-3 border-t border-border bg-white/[0.02] text-[9px] uppercase tracking-widest text-muted flex justify-between">
-              <span>Буфер: 50/50</span>
-              <span className="animate-pulse text-accent">Активна</span>
-            </div>
-          </div>
-        </div>
-      </main>
 
-      {/* Event Details Modal */}
-      <AnimatePresence>
-        {selectedEvent && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
-            <motion.div 
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setSelectedEvent(null)}
-              className="absolute inset-0 bg-black/80 backdrop-blur-sm"
-            />
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="relative glass-card w-full max-w-2xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
-            >
-              <div className="p-4 md:p-6 border-b border-border flex justify-between items-center bg-white/[0.02] shrink-0">
-                <div className="flex items-center gap-3 md:gap-4">
-                  <Badge type={selectedEvent.type}>{selectedEvent.type === 'secret_leak' ? 'Утечка' : 'Вход'}</Badge>
-                  <span className="text-[9px] md:text-[10px] uppercase tracking-widest text-muted font-bold">Детали события</span>
-                </div>
-                <button onClick={() => setSelectedEvent(null)} className="p-2 hover:bg-white/5 rounded-lg transition-colors min-w-[40px] min-h-[40px] flex items-center justify-center">
-                  <X size={20} />
+                {/* FOV Toggle */}
+                <button
+                  onClick={() => setShowFov(!showFov)}
+                  className={cn(
+                    "px-3 py-2 text-xs font-bold rounded-xl border transition-all flex items-center gap-2",
+                    showFov ? "bg-accent/10 border-accent/40 text-accent" : "bg-white/5 border-white/10 text-muted"
+                  )}
+                >
+                  <Eye size={14} /> {showFov ? "Углы обзора (FOV): ВКЛ" : "Углы обзора: ВЫКЛ"}
                 </button>
               </div>
-              <div className="p-6 md:p-8 space-y-6 md:space-y-8 overflow-y-auto">
-                <div>
-                  <h2 className="text-2xl md:text-3xl font-bold tracking-tight mb-4">{selectedEvent.title}</h2>
-                  <div className="flex flex-wrap gap-3 md:gap-4 text-[11px] md:text-xs text-muted">
-                    <div className="flex items-center gap-2"><Clock size={14} /> {new Date(selectedEvent.ts).toLocaleString()}</div>
-                    <div className="flex items-center gap-2"><Globe size={14} /> {selectedEvent.repo}</div>
-                    <div className="flex items-center gap-2"><Lock size={14} /> Уровень: {selectedEvent.severity}</div>
+            </div>
+
+            {/* Main Interactive Scheme & Camera Details */}
+            <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+              {/* Architectural Blueprint Visualizer */}
+              <div className="xl:col-span-2 glass-card p-4 md:p-6 space-y-4 flex flex-col justify-between relative overflow-hidden">
+                <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                  <div className="flex items-center gap-3">
+                    <span className="w-2.5 h-2.5 rounded-full bg-accent animate-ping" />
+                    <span className="text-xs font-bold uppercase tracking-widest text-accent">
+                      ПЛАН ЗДАНИЯ ({selectedFloor} ЭТАЖ) — ОСИ 1 - 13
+                    </span>
                   </div>
+                  <span className="text-[10px] font-mono text-muted">Масштаб 1:100 | Проект РД ППТ/26-15</span>
                 </div>
 
-                <div className="space-y-3 md:space-y-4">
-                  <h4 className="text-[9px] md:text-[10px] uppercase tracking-widest font-bold text-muted">Содержимое пакета</h4>
-                  <div className="p-4 bg-black border border-border rounded-xl font-mono text-xs md:text-sm text-accent/80 leading-relaxed max-h-[150px] md:max-h-[200px] overflow-y-auto">
-                    {selectedEvent.content || "Расширенные данные отсутствуют."}
-                  </div>
+                {/* SVG Floor Blueprint Area */}
+                <div className="relative w-full aspect-[16/8] md:aspect-[16/7] bg-[#070B12] border border-accent/20 rounded-xl p-2 md:p-4 overflow-hidden group select-none shadow-2xl">
+                  {/* Grid overlay */}
+                  <div className="absolute inset-0 bg-[radial-gradient(#10B981_1px,transparent_1px)] [background-size:16px_16px] opacity-10 pointer-events-none" />
+
+                  {/* SVG Building Structure */}
+                  <svg className="w-full h-full" viewBox="0 0 1000 450" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    {/* Outer Building Walls */}
+                    <rect x="50" y="60" width="900" height="330" rx="4" stroke="#3B82F6" strokeWidth="4" fill="#0B132B" fillOpacity="0.7" />
+
+                    {/* Inner Corridors & Rooms */}
+                    {/* Horizontal Main Corridor */}
+                    <line x1="50" y1="210" x2="950" y2="210" stroke="#1E293B" strokeWidth="6" />
+                    <line x1="50" y1="270" x2="950" y2="270" stroke="#1E293B" strokeWidth="6" />
+
+                    {/* Staircases ЛК-1 and ЛК-2 */}
+                    {/* ЛК-1 near Axis 3 */}
+                    <rect x="220" y="75" width="90" height="120" stroke="#F59E0B" strokeWidth="2" strokeDasharray="4 4" fill="#F59E0B" fillOpacity="0.08" />
+                    <text x="235" y="140" fill="#F59E0B" fontSize="13" fontWeight="bold" fontFamily="sans-serif">ЛК-1 (Лестница)</text>
+
+                    {/* ЛК-2 near Axis 12 */}
+                    <rect x="830" y="285" width="90" height="90" stroke="#F59E0B" strokeWidth="2" strokeDasharray="4 4" fill="#F59E0B" fillOpacity="0.08" />
+                    <text x="845" y="335" fill="#F59E0B" fontSize="13" fontWeight="bold" fontFamily="sans-serif">ЛК-2 (Лестница)</text>
+
+                    {/* Entrances */}
+                    {/* Main Entrance left */}
+                    <path d="M 50 160 L 50 200" stroke="#10B981" strokeWidth="8" />
+                    <text x="65" y="185" fill="#10B981" fontSize="11" fontWeight="bold">Вход Главный</text>
+
+                    {/* Emergency Exit right */}
+                    <path d="M 950 310 L 950 350" stroke="#10B981" strokeWidth="8" />
+                    <text x="860" y="375" fill="#10B981" fontSize="11" fontWeight="bold">Выход Эвакуационный</text>
+
+                    {/* Structural Axis Lines & Labels */}
+                    {/* Axes 1 to 13 */}
+                    {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].map((num, idx) => {
+                      const posX = 50 + idx * (900 / 12);
+                      return (
+                        <g key={num}>
+                          <line x1={posX} y1="35" x2={posX} y2="415" stroke="#334155" strokeWidth="1" strokeDasharray="2 4" />
+                          <circle cx={posX} cy="25" r="11" fill="#1E293B" stroke="#64748B" strokeWidth="1" />
+                          <text x={posX} y="29" fill="#94A3B8" fontSize="11" fontWeight="bold" textAnchor="middle">{num}</text>
+                        </g>
+                      );
+                    })}
+
+                    {/* Axes A, B, V */}
+                    <g>
+                      {/* Axis A */}
+                      <line x1="30" y1="375" x2="970" y2="375" stroke="#334155" strokeWidth="1" strokeDasharray="2 4" />
+                      <circle cx="20" cy="375" r="11" fill="#1E293B" stroke="#64748B" strokeWidth="1" />
+                      <text x="20" y="379" fill="#94A3B8" fontSize="11" fontWeight="bold" textAnchor="middle">А</text>
+
+                      {/* Axis B */}
+                      <line x1="30" y1="240" x2="970" y2="240" stroke="#334155" strokeWidth="1" strokeDasharray="2 4" />
+                      <circle cx="20" cy="240" r="11" fill="#1E293B" stroke="#64748B" strokeWidth="1" />
+                      <text x="20" y="244" fill="#94A3B8" fontSize="11" fontWeight="bold" textAnchor="middle">Б</text>
+
+                      {/* Axis V */}
+                      <line x1="30" y1="75" x2="970" y2="75" stroke="#334155" strokeWidth="1" strokeDasharray="2 4" />
+                      <circle cx="20" cy="75" r="11" fill="#1E293B" stroke="#64748B" strokeWidth="1" />
+                      <text x="20" y="79" fill="#94A3B8" fontSize="11" fontWeight="bold" textAnchor="middle">В</text>
+                    </g>
+
+                    {/* Field of View (FOV) Cones */}
+                    {showFov && CAMERAS_DATA.map((cam) => {
+                      const posX = 50 + (cam.x / 100) * 900;
+                      const posY = 60 + (cam.y / 100) * 330;
+                      const isSel = selectedCam?.id === cam.id;
+
+                      return (
+                        <g key={`fov-${cam.id}`} transform={`translate(${posX}, ${posY}) rotate(${cam.fovAngle})`}>
+                          <path
+                            d="M 0 0 L -45 100 A 110 110 0 0 1 45 100 Z"
+                            fill={isSel ? "url(#fovGradientActive)" : "url(#fovGradient)"}
+                            opacity={isSel ? "0.6" : "0.35"}
+                          />
+                        </g>
+                      );
+                    })}
+
+                    {/* SVG Gradients for FOV Cones */}
+                    <defs>
+                      <linearGradient id="fovGradient" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#3B82F6" stopOpacity="0.8" />
+                        <stop offset="100%" stopColor="#3B82F6" stopOpacity="0" />
+                      </linearGradient>
+                      <linearGradient id="fovGradientActive" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#10B981" stopOpacity="0.9" />
+                        <stop offset="100%" stopColor="#10B981" stopOpacity="0.1" />
+                      </linearGradient>
+                    </defs>
+                  </svg>
+
+                  {/* HTML Overlay Camera Markers */}
+                  {CAMERAS_DATA.map((cam) => {
+                    const isSel = selectedCam?.id === cam.id;
+                    return (
+                      <motion.button
+                        key={cam.id}
+                        onClick={() => setSelectedCam(cam)}
+                        whileHover={{ scale: 1.25 }}
+                        whileTap={{ scale: 0.95 }}
+                        style={{ left: `${cam.x}%`, top: `${cam.y}%` }}
+                        className={cn(
+                          "absolute -translate-x-1/2 -translate-y-1/2 z-20 flex items-center justify-center rounded-full p-2 transition-all shadow-xl",
+                          isSel
+                            ? "bg-accent text-black ring-4 ring-accent/40 shadow-accent/50 scale-110"
+                            : "bg-blue-600 text-white hover:bg-accent hover:text-black border border-white/20"
+                        )}
+                      >
+                        <Camera size={14} />
+                        <span className={cn(
+                          "absolute top-7 whitespace-nowrap px-1.5 py-0.5 rounded text-[9px] font-bold font-mono border shadow-md",
+                          isSel ? "bg-accent text-black border-accent" : "bg-black/90 text-white border-white/20"
+                        )}>
+                          {cam.id}
+                        </span>
+                      </motion.button>
+                    );
+                  })}
                 </div>
 
-                <div className="flex flex-col sm:flex-row gap-3 md:gap-4 pt-4 shrink-0">
-                  <a 
-                    href={selectedEvent.url} 
-                    target="_blank" 
-                    rel="noopener noreferrer"
-                    className="flex-1 px-6 py-3.5 bg-white/5 border border-border rounded-xl text-center text-xs font-bold hover:bg-white/10 transition-colors flex items-center justify-center gap-2 min-h-[48px]"
-                  >
-                    <ExternalLink size={14} /> Источник
-                  </a>
-                  <div className="flex gap-2 flex-1">
-                    <button 
-                      onClick={() => { handleAction(selectedEvent.id, 'ignored'); setSelectedEvent(null); }}
-                      className="flex-1 px-4 py-3.5 bg-red-500/10 text-red-500 border border-red-500/20 rounded-xl text-xs font-bold hover:bg-red-500/20 transition-colors min-h-[48px]"
-                    >
-                      Игнор
-                    </button>
-                    <button 
-                      onClick={() => { handleAction(selectedEvent.id, 'validated'); setSelectedEvent(null); }}
-                      className="flex-1 px-4 py-3.5 bg-accent text-black rounded-xl text-xs font-bold hover:bg-accent-hover transition-colors min-h-[48px]"
-                    >
-                      Принять
-                    </button>
+                {/* Legend & Summary */}
+                <div className="flex flex-wrap items-center justify-between text-[11px] text-muted pt-2 border-t border-white/10 gap-2">
+                  <div className="flex items-center gap-4">
+                    <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-full bg-accent" /> Выбранная камера</span>
+                    <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-full bg-blue-600" /> Активная IP-камера</span>
+                    <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-full bg-amber-500/30 border border-amber-500" /> Лестница (ЛК)</span>
                   </div>
+                  <span className="font-mono text-accent">Всего в проекте: 6 камер на этаж (18 суммарно на 3 этажа)</span>
                 </div>
               </div>
-            </motion.div>
+
+              {/* Camera Inspector & Live Feed Panel */}
+              <div className="glass-card p-4 md:p-6 space-y-6 flex flex-col justify-between">
+                {selectedCam ? (
+                  <div className="space-y-5">
+                    <div className="flex items-center justify-between border-b border-white/10 pb-4">
+                      <div className="space-y-1">
+                        <span className="text-[10px] font-mono text-accent uppercase tracking-widest bg-accent/10 px-2 py-0.5 rounded border border-accent/20">
+                          {selectedCam.id} — IP: {selectedCam.ip}
+                        </span>
+                        <h3 className="font-bold text-base md:text-lg leading-tight mt-1">{selectedCam.name}</h3>
+                      </div>
+                      <div className="w-3 h-3 rounded-full bg-accent animate-ping" />
+                    </div>
+
+                    {/* Simulated Live Video Stream Box */}
+                    <div className="relative aspect-video bg-black rounded-xl overflow-hidden border border-white/10 group">
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/30 z-10" />
+                      <div className="absolute top-3 left-3 z-20 flex items-center gap-2">
+                        <span className="flex items-center gap-1.5 px-2 py-0.5 bg-red-600 text-white font-bold text-[9px] uppercase tracking-wider rounded">
+                          <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" /> REC
+                        </span>
+                        <span className="text-[10px] font-mono text-white/80">{selectedCam.res}</span>
+                      </div>
+                      <div className="absolute bottom-3 left-3 z-20 text-[10px] font-mono text-muted">
+                        ЗОНА: {selectedCam.zone}
+                      </div>
+
+                      {/* Simulated Camera Feed Graphics */}
+                      <div className="w-full h-full flex flex-col items-center justify-center bg-slate-900/60 p-4 text-center space-y-2">
+                        <Video size={36} className="text-accent/60 animate-pulse" />
+                        <span className="text-xs font-mono text-accent/90">ПОТОК RTSP: ACTIVE (H.265+)</span>
+                        <span className="text-[10px] text-muted">Видеонаблюдение объекта в осях 1-13</span>
+                      </div>
+                    </div>
+
+                    {/* Specifications List */}
+                    <div className="space-y-3 bg-white/[0.02] border border-white/5 p-4 rounded-xl text-xs">
+                      <div className="flex justify-between border-b border-white/5 pb-2">
+                        <span className="text-muted">Модель / Тип:</span>
+                        <span className="font-semibold text-white">{selectedCam.type}</span>
+                      </div>
+                      <div className="flex justify-between border-b border-white/5 pb-2">
+                        <span className="text-muted">Зона контроля:</span>
+                        <span className="font-semibold text-accent">{selectedCam.zone}</span>
+                      </div>
+                      <div className="flex justify-between border-b border-white/5 pb-2">
+                        <span className="text-muted">Угол обзора:</span>
+                        <span className="font-semibold text-white">{selectedCam.angle}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted">Статус СОТ:</span>
+                        <span className="font-semibold text-accent flex items-center gap-1">
+                          <Check size={14} /> Исправна / Наблюдение
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center justify-center h-full py-12 text-center text-muted">
+                    <Camera size={40} className="mb-3 opacity-40" />
+                    <p className="text-sm">Выберите камеру на схеме для просмотра</p>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Complete Specification Table (Камеры и Оборудование СОТ) */}
+            <div className="glass-card p-4 md:p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-white/10 pb-4">
+                <div>
+                  <h3 className="font-bold text-sm md:text-base uppercase tracking-wider flex items-center gap-2">
+                    <Grid size={18} className="text-accent" /> Спецификация оборудования СОТ (Видеонаблюдение)
+                  </h3>
+                  <p className="text-muted text-xs">Согласно требованиям РД ППТ/26-15 СПС.СОУЭ.СКУД.АУПП.ПЗ</p>
+                </div>
+                <button
+                  onClick={() => toast.success("Спецификация СОТ скопирована")}
+                  className="px-3 py-2 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl text-xs font-bold transition-all flex items-center gap-2"
+                >
+                  <Download size={14} /> Скачать спецификацию
+                </button>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="text-[10px] uppercase tracking-widest text-muted border-b border-white/10 bg-white/[0.02]">
+                      <th className="p-3 font-bold">№</th>
+                      <th className="p-3 font-bold">Обозначение</th>
+                      <th className="p-3 font-bold">Наименование и характеристика</th>
+                      <th className="p-3 font-bold">Зона установки</th>
+                      <th className="p-3 font-bold text-center">Кол-во (1 эт)</th>
+                      <th className="p-3 font-bold text-center">Всего (3 этажа)</th>
+                      <th className="p-3 font-bold text-right">Статус</th>
+                    </tr>
+                  </thead>
+                  <tbody className="text-xs divide-y divide-white/5">
+                    {CAMERAS_DATA.map((cam, idx) => (
+                      <tr key={cam.id} className="hover:bg-white/[0.02] transition-colors cursor-pointer" onClick={() => setSelectedCam(cam)}>
+                        <td className="p-3 font-mono text-muted">{idx + 1}</td>
+                        <td className="p-3 font-bold text-accent font-mono">{cam.id}</td>
+                        <td className="p-3 font-medium">{cam.name} — {cam.type}</td>
+                        <td className="p-3 text-muted">{cam.zone}</td>
+                        <td className="p-3 text-center font-mono font-bold">1 шт</td>
+                        <td className="p-3 text-center font-mono font-bold text-accent">3 шт</td>
+                        <td className="p-3 text-right">
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-accent/10 text-accent border border-accent/20">
+                            <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" /> Норма
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
         )}
-      </AnimatePresence>
-    </div>
-  );
-}
 
-function CustomAreaTooltip({ active, payload, label }: any) {
-  if (active && payload && payload.length) {
-    return (
-      <div className="glass-card p-3 border-accent/30 bg-black/90 shadow-[0_0_20px_rgba(16,185,129,0.1)]">
-        <p className="text-[10px] uppercase tracking-widest text-muted mb-2 font-bold">{label}</p>
-        <div className="flex items-center gap-3">
-          <div className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
-          <span className="text-sm font-bold text-white">{payload[0].value.toLocaleString()}</span>
-          <span className="text-[9px] text-accent font-bold uppercase tracking-tighter">пакетов/сек</span>
-        </div>
-      </div>
-    );
-  }
-  return null;
-}
+        {activeTab === 'dashboard' && (
+          <div className="space-y-6">
+            {/* Stats Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <StatCard label="Очередь" value={dashboard?.queue_size || 0} icon={<Layers size={20} />} trend="+12%" color="text-accent" />
+              <StatCard label="Обработано" value={(dashboard?.processed || 0).toLocaleString()} icon={<Activity size={20} />} trend="+5.4k" />
+              <StatCard label="Источники" value={dashboard?.active_sources || 0} icon={<Globe size={20} />} />
+              <StatCard label="Алерты" value={dashboard?.high_roi || 0} icon={<ShieldAlert size={20} />} color="text-white" />
+            </div>
 
-function CustomPieTooltip({ active, payload }: any) {
-  if (active && payload && payload.length) {
-    return (
-      <div className="glass-card p-3 border-white/20 bg-black/90 shadow-xl">
-        <div className="flex items-center gap-2 mb-1">
-          <div className="w-2 h-2 rounded-full" style={{ backgroundColor: payload[0].payload.fill || payload[0].color }} />
-          <span className="text-[10px] uppercase tracking-widest font-bold text-white">{payload[0].name}</span>
-        </div>
-        <p className="text-lg font-bold text-accent">{payload[0].value}%</p>
-      </div>
-    );
-  }
-  return null;
-}
+            {/* Charts Section */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              <div className="lg:col-span-2 glass-card p-4 md:p-8 relative group overflow-hidden">
+                <h3 className="font-bold text-sm uppercase tracking-[0.2em] mb-6 text-accent">Анализ нейронного трафика</h3>
+                <div className="h-[300px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={timelineData}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.03)" />
+                      <XAxis dataKey="name" stroke="rgba(255,255,255,0.3)" fontSize={10} />
+                      <YAxis stroke="rgba(255,255,255,0.3)" fontSize={10} />
+                      <Tooltip />
+                      <Area type="monotone" dataKey="value" stroke="#10B981" fill="#10B981" fillOpacity={0.2} strokeWidth={2} />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
 
-function StatCard({ label, value, icon, trend, color = "text-white", isAlert = false }: { label: string, value: string | number, icon: React.ReactNode, trend?: string, color?: string, isAlert?: boolean }) {
-  return (
-    <div className={cn("glass-card p-4 md:p-5 relative group", isAlert && "border-red-500/30 bg-red-500/[0.02]")}>
-      <div className="flex justify-between items-start mb-3 md:mb-4">
-        <div className="p-2 bg-white/5 rounded-lg border border-border text-muted group-hover:text-white transition-colors">
-          {icon}
-        </div>
-        {trend && (
-          <span className="text-[9px] md:text-[10px] font-bold text-accent bg-accent/10 px-2 py-0.5 rounded-full">
-            {trend}
-          </span>
+              <div className="glass-card p-4 md:p-8">
+                <h3 className="font-bold text-sm uppercase tracking-[0.2em] mb-6 text-accent">Распределение источников</h3>
+                <div className="h-[240px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie data={pieData} cx="50%" cy="50%" innerRadius={60} outerRadius={80} dataKey="value">
+                        {pieData.map((entry, index) => (
+                          <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                        ))}
+                      </Pie>
+                      <Tooltip />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            </div>
+          </div>
         )}
-      </div>
-      <div>
-        <p className="stat-label mb-1">{label}</p>
-        <h3 className={cn("stat-value text-xl md:text-2xl", color)}>{value}</h3>
-      </div>
-      {isAlert && (
-        <div className="absolute top-0 right-0 p-2">
-          <div className="w-1.5 h-1.5 bg-red-500 rounded-full animate-ping" />
-        </div>
-      )}
+      </main>
     </div>
   );
 }
@@ -729,8 +620,8 @@ function NavButton({ children, active = false, onClick }: { children: React.Reac
     <button 
       onClick={onClick}
       className={cn(
-        "px-4 py-2 text-xs font-medium transition-colors rounded-lg min-h-[40px]",
-        active ? "text-white bg-white/5" : "text-muted hover:text-white hover:bg-white/5"
+        "px-4 py-2 text-xs font-bold transition-all rounded-xl min-h-[40px] flex items-center",
+        active ? "text-black bg-accent shadow-md shadow-accent/20" : "text-muted hover:text-white hover:bg-white/5"
       )}
     >
       {children}
@@ -738,49 +629,23 @@ function NavButton({ children, active = false, onClick }: { children: React.Reac
   );
 }
 
-function FilterButton({ children, active = false, onClick }: { children: React.ReactNode, active?: boolean, onClick: () => void }) {
+function StatCard({ label, value, icon, trend, color = "text-white" }: { label: string, value: string | number, icon: React.ReactNode, trend?: string, color?: string }) {
   return (
-    <button 
-      onClick={onClick}
-      className={cn(
-        "px-4 py-2 text-[10px] font-bold uppercase tracking-wider transition-all rounded-md whitespace-nowrap min-h-[36px]",
-        active ? "bg-white text-black shadow-sm" : "text-muted hover:text-white"
-      )}
-    >
-      {children}
-    </button>
-  );
-}
-
-function Badge({ children, type }: { children: React.ReactNode, type: string }) {
-  const isLeak = type === 'secret_leak';
-  return (
-    <span className={cn(
-      "px-2 py-0.5 rounded text-[8px] md:text-[9px] font-bold uppercase tracking-widest border whitespace-nowrap",
-      isLeak ? "bg-red-500/10 text-red-500 border-red-500/20" : "bg-blue-500/10 text-blue-400 border-blue-500/20"
-    )}>
-      {children}
-    </span>
-  );
-}
-
-function StatusBadge({ status }: { status: string }) {
-  const isValidated = status === 'validated';
-  const isIgnored = status === 'ignored';
-  
-  return (
-    <div className="flex items-center gap-2">
-      <div className={cn(
-        "w-1.5 h-1.5 rounded-full",
-        isValidated ? "bg-accent" : isIgnored ? "bg-red-500" : "bg-muted"
-      )} />
-      <span className={cn(
-        "text-[9px] md:text-[10px] uppercase tracking-wider font-bold",
-        isValidated ? "text-accent" : isIgnored ? "text-red-500" : "text-muted"
-      )}>
-        {status === 'validated' ? 'Принято' : status === 'ignored' ? 'Игнор' : 'Ожидание'}
-      </span>
+    <div className="glass-card p-4 md:p-5 relative group">
+      <div className="flex justify-between items-start mb-3">
+        <div className="p-2 bg-white/5 rounded-lg border border-white/10 text-muted group-hover:text-white transition-colors">
+          {icon}
+        </div>
+        {trend && (
+          <span className="text-[10px] font-bold text-accent bg-accent/10 px-2 py-0.5 rounded-full border border-accent/20">
+            {trend}
+          </span>
+        )}
+      </div>
+      <div>
+        <p className="text-[10px] font-bold text-muted uppercase tracking-widest mb-1">{label}</p>
+        <h3 className={cn("text-xl md:text-2xl font-bold font-mono tracking-tight", color)}>{value}</h3>
+      </div>
     </div>
   );
 }
-
